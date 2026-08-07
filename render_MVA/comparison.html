@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rendering Comparison</title>
+<style>
+  :root {
+    --bg: #0d0d0f;
+    --fg: #f0f0f2;
+    --line: #ffffff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding: 32px 16px;
+    gap: 24px;
+  }
+  h1 { font-size: 20px; font-weight: 600; letter-spacing: 0.01em; }
+  .hint { font-size: 13px; opacity: 0.6; }
+
+  /* 3개 씬을 세로 1열로 배치 */
+  .row {
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+    width: 100%;
+    max-width: 700px;
+    align-items: center;
+  }
+
+  .scene {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+  .scene-title {
+    font-size: 14px;
+    font-weight: 600;
+    opacity: 0.85;
+  }
+
+  .compare {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+    border-radius: 10px;
+    background: #000;
+    cursor: ew-resize;
+    user-select: none;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.5);
+    line-height: 0;
+  }
+  /* 기준이 되는 아래 레이어(before)가 컨테이너 높이를 결정 */
+  .compare .before {
+    position: relative;   /* 이 영상이 실제 높이를 차지 */
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  .compare .after {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    clip-path: inset(0 0 0 50%);
+    display: block;
+  }
+
+  .divider {
+    position: absolute;
+    top: 0; bottom: 0;
+    left: 50%;
+    width: 2px;
+    background: var(--line);
+    transform: translateX(-1px);
+    pointer-events: none;
+    box-shadow: 0 0 8px rgba(0,0,0,0.6);
+  }
+  .handle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 36px; height: 36px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.95);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+  }
+  .handle::before,
+  .handle::after {
+    content: "";
+    border: solid #111;
+    border-width: 0 2px 2px 0;
+    display: inline-block;
+    padding: 3px;
+    margin: 0 2px;
+  }
+  .handle::before { transform: rotate(135deg); }
+  .handle::after  { transform: rotate(-45deg); }
+
+  .label {
+    position: absolute;
+    top: 10px;
+    padding: 3px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    border-radius: 4px;
+    background: rgba(0,0,0,0.55);
+    backdrop-filter: blur(4px);
+    pointer-events: none;
+  }
+  .label.left  { left: 10px; }
+  .label.right { right: 10px; }
+
+  .controls {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  button {
+    background: #1c1c20;
+    color: var(--fg);
+    border: 1px solid #333;
+    padding: 8px 16px;
+    border-radius: 6px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:hover { background: #26262c; }
+</style>
+</head>
+<body>
+  <h1>Before / After Rendering Comparison</h1>
+
+  <div class="row" id="row"></div>
+
+  <div class="controls">
+    <button id="playpause">Pause All</button>
+    <button id="restart">Restart All</button>
+  </div>
+  <p class="hint">각 영상의 세로선을 좌우로 드래그하세요 · 클릭/터치도 가능합니다</p>
+
+<script>
+  const SCENES = [
+    { id: 'icecream',     title: 'Ice Cream' },
+    { id: 'rocky',   title: 'Rocky' },
+    { id: 'candle', title: 'Candle' },
+  ];
+  const LEFT_LABEL  = 'Before';   // 예: '3DGS'
+  const RIGHT_LABEL = 'After';    // 예: 'Ours'
+
+  const row = document.getElementById('row');
+  const players = [];   // {before, after} 쌍 저장
+
+  // ---- 각 씬 DOM 생성 ----
+  SCENES.forEach(scene => {
+    const wrap = document.createElement('div');
+    wrap.className = 'scene';
+    wrap.innerHTML = `
+      <div class="scene-title">${scene.title}</div>
+      <div class="compare">
+        <video class="before" src="${scene.id}/before.mp4" muted loop playsinline></video>
+        <video class="after"  src="${scene.id}/after.mp4"  muted loop playsinline></video>
+        <span class="label left">${LEFT_LABEL}</span>
+        <span class="label right">${RIGHT_LABEL}</span>
+        <div class="divider"></div>
+        <div class="handle"></div>
+      </div>
+    `;
+    row.appendChild(wrap);
+
+    const compare = wrap.querySelector('.compare');
+    const before  = wrap.querySelector('.before');
+    const after   = wrap.querySelector('.after');
+    const divider  = wrap.querySelector('.divider');
+    const handle   = wrap.querySelector('.handle');
+
+    players.push({ before, after });
+
+    // ---- 슬라이더 위치 제어 (씬별 독립) ----
+    function setPosition(clientX) {
+      const rect = compare.getBoundingClientRect();
+      let x = (clientX - rect.left) / rect.width;
+      x = Math.max(0, Math.min(1, x));
+      const pct = x * 100;
+      after.style.clipPath = `inset(0 0 0 ${pct}%)`;
+      divider.style.left = `${pct}%`;
+      handle.style.left  = `${pct}%`;
+    }
+
+    let dragging = false;
+    compare.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      setPosition(e.clientX);
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (dragging) setPosition(e.clientX);
+    });
+    window.addEventListener('pointerup', () => { dragging = false; });
+
+    // ---- 씬별 프레임 동기화 (after 기준) ----
+    function sync() {
+      if (Math.abs(before.currentTime - after.currentTime) > 0.03) {
+        before.currentTime = after.currentTime;
+      }
+      requestAnimationFrame(sync);
+    }
+    let ready = 0;
+    function tryStart() {
+      ready++;
+      if (ready === 2) {
+        after.play(); before.play();
+        requestAnimationFrame(sync);
+      }
+    }
+    before.addEventListener('loadeddata', tryStart);
+    after.addEventListener('loadeddata', tryStart);
+  });
+
+  // ---- 전체 컨트롤 ----
+  const playpause = document.getElementById('playpause');
+  const restart   = document.getElementById('restart');
+
+  playpause.addEventListener('click', () => {
+    const anyPlaying = players.some(p => !p.after.paused);
+    players.forEach(p => {
+      if (anyPlaying) { p.after.pause(); p.before.pause(); }
+      else            { p.after.play();  p.before.play();  }
+    });
+    playpause.textContent = anyPlaying ? 'Play All' : 'Pause All';
+  });
+
+  restart.addEventListener('click', () => {
+    players.forEach(p => {
+      p.after.currentTime = 0;
+      p.before.currentTime = 0;
+      p.after.play(); p.before.play();
+    });
+    playpause.textContent = 'Pause All';
+  });
+</script>
+</body>
+</html>
